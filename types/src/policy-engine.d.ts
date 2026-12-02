@@ -60,7 +60,6 @@ export default class PolicyEngine {
      * @param {Omit<WrapContext, 'engine'>} ctx - The per-account routing context. The engine reference is supplied by `this`.
      * @returns {Promise<IWalletAccount>} The enforced proxy, or the original account if no policy applies.
      * @throws {PolicyConfigurationError} If at least one policy applies but the underlying account does not implement `toReadOnlyAccount()`.
-     * @throws {Error} If the wallet has an account-scope policy that names an account by address and the account's `getAddress()` fails.
      */
     applyPoliciesTo(account: IWalletAccount, { blockchain, path, index }: Omit<WrapContext, "engine">): Promise<IWalletAccount>;
     /**

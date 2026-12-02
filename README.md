@@ -102,7 +102,7 @@ A policy change (`register`, including a re-registration that replaces a policy,
 
 ### Account policy addresses
 
-An `{ address }` entry selects an account by the address `account.getAddress()` returns, so it works for every account: derived from the seed, imported, or from a hardware signer. Hex addresses starting with `0x` match in any letter case; other addresses (TRON, Bitcoin, Solana, …) must match exactly, so copy the value `getAddress()` returns. While a wallet has an address entry, its accounts' addresses are read to match them, and if `getAddress()` fails, retrieving or using the account fails too. As with any policy, an account fetched before the first policy that covers it was registered is not governed; fetch it again:
+An `{ address }` entry selects an account by the address `account.getAddress()` returns, so it works for every account: derived from the seed, imported, or from a hardware signer. Hex addresses starting with `0x` match in any letter case; other addresses (TRON, Bitcoin, Solana, …) must match exactly, so copy the value `getAddress()` returns. While a wallet has an address entry, its accounts' addresses are read to match them. As with any policy, an account fetched before the first policy that covers it was registered is not governed; fetch it again:
 
 ```javascript
 const treasury = await wdk.getAccount('ethereum', 3)
