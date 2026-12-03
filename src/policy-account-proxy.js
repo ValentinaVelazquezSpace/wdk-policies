@@ -54,6 +54,10 @@ const PROTOCOL_GETTERS = Object.keys(PROTOCOL_CATEGORIES)
 // from governing — and so breaking — those legitimate methods.
 const accountTrustedFunctions = new WeakMap()
 
+// One address per raw account, read the first time an address entry needs it,
+// so retrieving the account again does not read it again. A failed read is not kept.
+const accountAddresses = new WeakMap()
+
 function isProtectedMember (prop) {
   return prop === 'keyPair' || (typeof prop === 'string' && prop.startsWith('_'))
 }
@@ -244,7 +248,7 @@ function collectTrustedFunctions (subject, governedMethods) {
  * @throws {Error} If the wallet has an account-scope policy that names an account by address and the account's `getAddress()` fails.
  */
 export async function createPolicyEnforcedAccount (account, { blockchain, path, index, engine }) {
-  const address = engine._needsAddress(blockchain) ? await account.getAddress() : undefined
+  const address = engine._needsAddress(blockchain) ? await readAddress(account) : undefined
 
   if (!engine._isGoverned(blockchain, path, index, address)) return account
 
@@ -475,8 +479,14 @@ function buildSimulateMirror (methodNames, ctx, handle) {
 
 async function accountAddress (ctx) {
   if (ctx.address === undefined && ctx.engine._needsAddress(ctx.blockchain)) {
-    ctx.address = await ctx.account.getAddress()
+    ctx.address = await readAddress(ctx.account)
   }
 
   return ctx.address
+}
+
+async function readAddress (account) {
+  if (!accountAddresses.has(account)) accountAddresses.set(account, await account.getAddress())
+
+  return accountAddresses.get(account)
 }

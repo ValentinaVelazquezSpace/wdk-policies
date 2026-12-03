@@ -3497,6 +3497,56 @@ wdk.registerPolicy({
       expect(sendTransactionMock).not.toHaveBeenCalled()
     })
 
+    test('reads an account address once across retrievals', async () => {
+      const getAddressMock = jest.fn().mockResolvedValue('0x7777777777777777777777777777777777777777')
+
+      getAccountMock.mockResolvedValue(buildAccount(PATH_DEFAULT, { getAddress: getAddressMock }))
+
+      wdk
+        .registerWallet('ethereum', WalletManagerMock, {})
+        .registerPolicy({
+          id: 'by-address',
+          name: 'by-address',
+          scope: 'account',
+          wallet: 'ethereum',
+          accounts: [{ address: '0x9999999999999999999999999999999999999999' }],
+          rules: [{ name: 'deny', operation: 'sendTransaction', action: 'DENY', conditions: [] }]
+        })
+
+      await wdk.getAccount('ethereum', 0)
+      await wdk.getAccount('ethereum', 0)
+
+      expect(getAddressMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('reads an account address again after a failed read', async () => {
+      const ADDRESS = '0x9999999999999999999999999999999999999999'
+      const getAddressMock = jest.fn()
+        .mockRejectedValueOnce(new Error('dummy-device-disconnected'))
+        .mockResolvedValue(ADDRESS)
+
+      getAccountMock.mockResolvedValue(buildAccount(PATH_DEFAULT, { getAddress: getAddressMock }))
+
+      wdk
+        .registerWallet('ethereum', WalletManagerMock, {})
+        .registerPolicy({
+          id: 'by-address',
+          name: 'by-address',
+          scope: 'account',
+          wallet: 'ethereum',
+          accounts: [{ address: ADDRESS }],
+          rules: [{ name: 'deny', operation: 'sendTransaction', action: 'DENY', conditions: [] }]
+        })
+
+      await expect(wdk.getAccount('ethereum', 0)).rejects.toThrow('dummy-device-disconnected')
+
+      const account = await wdk.getAccount('ethereum', 0)
+      const err = await catchAsync(() => account.sendTransaction({ to: RECIPIENT, value: 1n }))
+
+      expect(err.policyId).toBe('by-address')
+      expect(sendTransactionMock).not.toHaveBeenCalled()
+    })
+
     test('an address entry with an uppercase 0X prefix is compared exactly', async () => {
       getAccountMock.mockResolvedValue(buildAccount(PATH_DEFAULT, { getAddress: async () => '0xabcdef0000000000000000000000000000000001' }))
 
