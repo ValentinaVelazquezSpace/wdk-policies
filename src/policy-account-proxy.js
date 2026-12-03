@@ -241,6 +241,7 @@ function collectTrustedFunctions (subject, governedMethods) {
  * @param {WrapContext} options - The per-account routing context (wallet identifier, path/index, and the engine reference).
  * @returns {Promise<IWalletAccount>} The proxy-wrapped account, or the original if no policy applies.
  * @throws {PolicyConfigurationError} If at least one policy applies but the underlying account does not implement `toReadOnlyAccount()`.
+ * @throws {Error} If the wallet has an account-scope policy that names an account by address and the account's `getAddress()` fails.
  */
 export async function createPolicyEnforcedAccount (account, { blockchain, path, index, engine }) {
   const address = engine._needsAddress(blockchain) ? await account.getAddress() : undefined

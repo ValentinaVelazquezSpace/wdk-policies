@@ -3458,6 +3458,45 @@ wdk.registerPolicy({
       expect(err.policyId).toBe('freeze')
     })
 
+    test('fails to retrieve an account whose address cannot be read while an address entry exists', async () => {
+      getAccountMock.mockResolvedValue(buildAccount(PATH_DEFAULT, { getAddress: async () => { throw new Error('dummy-device-disconnected') } }))
+
+      wdk
+        .registerWallet('ethereum', WalletManagerMock, {})
+        .registerPolicy({
+          id: 'by-address',
+          name: 'by-address',
+          scope: 'account',
+          wallet: 'ethereum',
+          accounts: [{ address: '0x9999999999999999999999999999999999999999' }],
+          rules: [{ name: 'deny', operation: 'sendTransaction', action: 'DENY', conditions: [] }]
+        })
+
+      await expect(wdk.getAccount('ethereum', 0)).rejects.toThrow('dummy-device-disconnected')
+    })
+
+    test('rejects a governed call whose address cannot be read once an address entry is registered', async () => {
+      getAccountMock.mockResolvedValue(buildAccount(PATH_DEFAULT, { getAddress: async () => { throw new Error('dummy-device-disconnected') } }))
+
+      wdk
+        .registerWallet('ethereum', WalletManagerMock, {})
+        .registerPolicy({ ...projectAllowAll('allow-all'), wallet: 'ethereum' })
+
+      const account = await wdk.getAccount('ethereum', 0)
+
+      wdk.registerPolicy({
+        id: 'late',
+        name: 'late',
+        scope: 'account',
+        wallet: 'ethereum',
+        accounts: [{ address: '0x9999999999999999999999999999999999999999' }],
+        rules: [{ name: 'deny', operation: 'sendTransaction', action: 'DENY', conditions: [] }]
+      })
+
+      await expect(account.sendTransaction({ to: RECIPIENT, value: 1n })).rejects.toThrow('dummy-device-disconnected')
+      expect(sendTransactionMock).not.toHaveBeenCalled()
+    })
+
     test('an address entry with an uppercase 0X prefix is compared exactly', async () => {
       getAccountMock.mockResolvedValue(buildAccount(PATH_DEFAULT, { getAddress: async () => '0xabcdef0000000000000000000000000000000001' }))
 
