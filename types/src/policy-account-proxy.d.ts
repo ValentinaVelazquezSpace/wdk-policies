@@ -58,6 +58,10 @@ export type EnforcementContext = {
      */
     index: number | undefined;
     /**
+     * - The account's address, read once an address-form entry in `policy.accounts` needs it, then kept for later calls.
+     */
+    address: string | undefined;
+    /**
      * - The engine that evaluates each intercepted call.
      */
     engine: PolicyEngine;
