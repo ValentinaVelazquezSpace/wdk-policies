@@ -96,7 +96,7 @@ export default class PolicyRegistry {
    * @param {string} wallet - The wallet identifier the call targets.
    * @param {string | undefined} path - Derivation path of the account, when known.
    * @param {number | undefined} index - Account index, when known.
-   * @param {string | undefined} [address] - The account's address, when known.
+   * @param {string} [address] - The account's address, when known.
    * @returns {PolicyGroups} The applicable policies partitioned by scope.
    */
   applicable (wallet, path, index, address) {
@@ -130,7 +130,7 @@ export default class PolicyRegistry {
    * @param {string} wallet - The wallet identifier the call targets.
    * @param {string | undefined} path - Derivation path of the account, when known.
    * @param {number | undefined} index - Account index, when known.
-   * @param {string | undefined} [address] - The account's address, when known.
+   * @param {string} [address] - The account's address, when known.
    * @returns {Policy[]} All applicable policies flattened across scopes.
    */
   relevant (wallet, path, index, address) {

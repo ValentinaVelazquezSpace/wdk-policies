@@ -54,10 +54,10 @@ export default class PolicyRegistry {
      * @param {string} wallet - The wallet identifier the call targets.
      * @param {string | undefined} path - Derivation path of the account, when known.
      * @param {number | undefined} index - Account index, when known.
-     * @param {string | undefined} [address] - The account's address, when known.
+     * @param {string} [address] - The account's address, when known.
      * @returns {PolicyGroups} The applicable policies partitioned by scope.
      */
-    applicable(wallet: string, path: string | undefined, index: number | undefined, address?: string | undefined): PolicyGroups;
+    applicable(wallet: string, path: string | undefined, index: number | undefined, address?: string): PolicyGroups;
     /**
      * Returns every policy that's potentially relevant to a given (wallet, path, index, address),
      * regardless of scope. Used to compute the operation-name set the wrapper
@@ -66,10 +66,10 @@ export default class PolicyRegistry {
      * @param {string} wallet - The wallet identifier the call targets.
      * @param {string | undefined} path - Derivation path of the account, when known.
      * @param {number | undefined} index - Account index, when known.
-     * @param {string | undefined} [address] - The account's address, when known.
+     * @param {string} [address] - The account's address, when known.
      * @returns {Policy[]} All applicable policies flattened across scopes.
      */
-    relevant(wallet: string, path: string | undefined, index: number | undefined, address?: string | undefined): Policy[];
+    relevant(wallet: string, path: string | undefined, index: number | undefined, address?: string): Policy[];
     /**
      * Returns whether an account-scope policy bound to the wallet names an account by address,
      * so the account's address is needed to match it.
