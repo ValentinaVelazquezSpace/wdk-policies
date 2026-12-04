@@ -1,6 +1,6 @@
 {
   "name": "@tetherto/wdk-policies",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Transaction policies for WDK: an opt-in guardrail that governs the accounts a WDK instance hands out. It runs in the caller's process and is not a security boundary.",
   "homepage": "https://docs.wdk.tether.io/sdk/core-module/guides/transaction-policies",
   "keywords": [
