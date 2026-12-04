@@ -24,15 +24,15 @@
     "test:coverage": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --coverage"
   },
   "dependencies": {
-    "bare-node-runtime": "^1.5.2",
+    "bare-wdk-runtime": "^3.0.2",
     "zod": "4.6.6"
   },
   "peerDependencies": {
     "@tetherto/wdk": "^1.0.0-beta.23"
   },
   "devDependencies": {
-    "@tetherto/wdk": "1.0.0-beta.23",
-    "@tetherto/wdk-wallet": "1.0.0-beta.24",
+    "@tetherto/wdk": "1.0.0-beta.24",
+    "@tetherto/wdk-wallet": "1.0.0-beta.28",
     "cross-env": "7.0.3",
     "jest": "30.4.2",
     "standard": "17.1.2",
