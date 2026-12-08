@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 
 import WalletManager from '@tetherto/wdk-wallet'
 
-import { BridgeProtocol, LendingProtocol, SdaProtocol, SwapProtocol, SwidgeProtocol } from '@tetherto/wdk-wallet/protocols'
+import { BridgeProtocol, LendingProtocol, SdaProtocol, SwapProtocol, SwidgeProtocol, X402Protocol } from '@tetherto/wdk-wallet/protocols'
 
 import WDK, { DEFAULT_POLICY_EXCLUSIONS, DENIAL_CODES, PolicyConfigurationError, PolicyViolationError } from './legacy-wdk.js'
 
@@ -2625,6 +2625,91 @@ wdk.registerPolicy({
   })
 
   // -------------------------------------------------------------------------
+  // x402
+  // -------------------------------------------------------------------------
+
+  describe('x402', () => {
+    const ORIGIN = 'https://seller.example'
+    const signTypedDataMock = jest.fn()
+    const authorizeSpy = jest.fn()
+
+    class TestX402 extends X402Protocol {
+      async authorizePayment (request) {
+        authorizeSpy(request, this._account)
+
+        const signature = await this._account.signTypedData(request.typedData)
+
+        return { status: 'signed', signature, entry: {} }
+      }
+    }
+
+    const allowAuthorize = { name: 'allow-authorize', operation: 'authorizePayment', action: 'ALLOW', conditions: [] }
+    const allowSign = { name: 'allow-sign', operation: 'signTypedData', action: 'ALLOW', conditions: [] }
+
+    const buildRequest = (overrides = {}) => ({
+      intent: { origin: ORIGIN, payTo: RECIPIENT, amount: 20000n, network: 'eip155:84532', ...overrides },
+      fingerprint: '0xfp',
+      typedData: { domain: {}, types: {}, primaryType: 'TransferWithAuthorization', message: { to: RECIPIENT, value: 20000n } },
+      observedBalance: 100000n
+    })
+
+    // `path` is how the protocol is registered: on the account, or on the WDK instance.
+    const setup = async (path, rules) => {
+      const raw = buildAccount(PATH_DEFAULT, { signTypedData: signTypedDataMock })
+
+      getAccountMock.mockResolvedValue(raw)
+
+      wdk.registerWallet('ethereum', WalletManagerMock, {})
+
+      if (path === 'wdk') wdk.registerProtocol('ethereum', 'pay', TestX402, {})
+
+      if (rules) wdk.registerPolicy({ id: 'p-x402', name: 'p-x402', scope: 'project', rules })
+
+      const account = await wdk.getAccount('ethereum', 0)
+
+      if (path === 'account') account.registerProtocol('pay', TestX402, {})
+
+      return { account, raw }
+    }
+
+    beforeEach(() => {
+      signTypedDataMock.mockReset().mockResolvedValue(DUMMY_SIGNATURE)
+      authorizeSpy.mockReset()
+    })
+
+    describe.each([['account'], ['wdk']])('registered via %s.registerProtocol', (path) => {
+      test('the x402 protocol is built on the governed account, not the raw one', async () => {
+        const { account, raw } = await setup(path, [allowAuthorize, allowSign])
+
+        // Awaited so that, if the getter is ungoverned-by-category, the test fails instead of crashing on an unhandled rejection.
+        const protocol = await account.getX402Protocol('pay')
+
+        await protocol.authorizePayment(buildRequest())
+
+        expect(authorizeSpy.mock.calls[0][1]).toBe(account)
+        expect(authorizeSpy.mock.calls[0][1]).not.toBe(raw)
+        expect(signTypedDataMock).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    test('getX402Protocol is excluded: a rule naming it is rejected at registration', async () => {
+      getAccountMock.mockResolvedValue(buildAccount())
+
+      wdk.registerWallet('ethereum', WalletManagerMock, {})
+
+      const err = catchSync(() => wdk.registerPolicy({
+        id: 'dead-rule',
+        name: 'dead-rule',
+        scope: 'project',
+        rules: [{ name: 'x', operation: 'getX402Protocol', action: 'ALLOW', conditions: [] }]
+      }))
+
+      expect(DEFAULT_POLICY_EXCLUSIONS).toContain('getX402Protocol')
+      expect(err.name).toBe('PolicyConfigurationError')
+    })
+  })
+
+  // -------------------------------------------------------------------------
   // Context object
   // -------------------------------------------------------------------------
 
@@ -3953,15 +4038,15 @@ wdk.registerPolicy({
 
       expect(occurrences).toEqual(['getBalance'])
       expect(resolved).toContain('syncWalletBalance')
-      expect(resolved.length).toBe(75)
+      expect(resolved.length).toBe(76)
     })
 
     test('an empty or omitted policyExclusions resolves to exactly the defaults', () => {
       const emptyWdk = new WDK(SEED_PHRASE, { policyExclusions: [] })
       const omittedWdk = new WDK(SEED_PHRASE)
 
-      expect(emptyWdk.getPolicyExclusions().length).toBe(74)
-      expect(omittedWdk.getPolicyExclusions().length).toBe(74)
+      expect(emptyWdk.getPolicyExclusions().length).toBe(75)
+      expect(omittedWdk.getPolicyExclusions().length).toBe(75)
       expect(emptyWdk.getPolicyExclusions()).toEqual(omittedWdk.getPolicyExclusions())
     })
 

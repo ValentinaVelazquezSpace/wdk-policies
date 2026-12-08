@@ -43,7 +43,8 @@ const PROTOCOL_CATEGORIES = {
   getLendingProtocol: 'lending',
   getFiatProtocol: 'fiat',
   getSwidgeProtocol: 'swidge',
-  getSdaProtocol: 'sda'
+  getSdaProtocol: 'sda',
+  getX402Protocol: 'x402'
 }
 
 const PROTOCOL_GETTERS = Object.keys(PROTOCOL_CATEGORIES)
