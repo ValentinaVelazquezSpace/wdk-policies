@@ -154,7 +154,8 @@ An x402 payment goes through the engine twice, on the account `getAccount` retur
 Both are governed like any other operation. With any policy registered on the account, each one needs an `ALLOW` rule: without one the call fails with `NO_APPLICABLE_RULE`, and with a rule whose conditions do not hold it fails with `GOVERNED_BUT_UNMATCHED`.
 
 ```javascript
-// USDC has 6 decimals, so 50_000n is 0.05 USDC.
+// USDC has 6 decimals, so 50_000n is 0.05 USDC. Addresses can arrive in any letter
+// case, so the rule compares them lowercased (USDC_ADDRESS and SELLER_ADDRESS are lowercase).
 policies.register({
   id: 'x402-guard',
   name: 'x402 guard',
@@ -174,10 +175,10 @@ policies.register({
       action: 'ALLOW',
       conditions: [async ({ args, account }) =>
         args[0].primaryType === 'TransferWithAuthorization' &&
-        args[0].domain.verifyingContract === USDC_ADDRESS &&
-        args[0].message.to === SELLER_ADDRESS &&
+        args[0].domain.verifyingContract.toLowerCase() === USDC_ADDRESS &&
+        args[0].message.to.toLowerCase() === SELLER_ADDRESS &&
         args[0].message.value <= 50_000n &&
-        args[0].message.from === await account.getAddress()]
+        args[0].message.from.toLowerCase() === (await account.getAddress()).toLowerCase()]
     }
   ]
 })
@@ -189,10 +190,11 @@ Things to know:
 - **Keep the `signTypedData` rule narrow.** The engine cannot tell whether a `signTypedData` call comes from the x402 protocol or from your own code. A rule that allows every `signTypedData`, or a `'*'` baseline, lets code sign a `TransferWithAuthorization` without going through `authorizePayment` and the limits behind it. Check `primaryType`, the token (`domain.verifyingContract`), the recipient and the value, as above.
 - **Rules do not know which protocol or label they apply to.** An `authorizePayment` rule applies to every x402 protocol on the account; read `args[0].intent.network` to tell them apart.
 - **The protocol is always built on the governed account**, however you registered it. Unlike the other protocol types, registering it with `wdk.registerProtocol` does not give it the raw account, so it cannot read `_`-prefixed members such as `account._config`. Its `authorizePayment` should also be its only public method: any other public method is governed and denied by default.
-- **`simulate` only sees `authorizePayment`.** `account.simulate.getX402Protocol(label).authorizePayment(request)` evaluates the first operation and builds the protocol without running it, so an `ALLOW` there does not promise the signature will pass. To check the signature, call `account.simulate.signTypedData(typedData)`.
+- **`simulate` only sees `authorizePayment`.** `account.simulate.getX402Protocol(label).authorizePayment(request)` evaluates the first operation and builds the protocol without calling its methods, so an `ALLOW` there does not promise the signature will pass. To check the signature, call `account.simulate.signTypedData(typedData)`.
 - **The request must be structured-cloneable**, as for any governed argument: plain data and `bigint`. A function inside it throws `PolicyConfigurationError`, and the protocol does not run.
 - **Keep conditions fast.** The `signTypedData` condition runs while the payment is already reserved and its authorization has a short validity window.
-- **It needs a Core that has `getX402Protocol`.** With a Core release that does not, the protocol cannot be built.
+- **The account must reach the engine with `_buildProtocol` intact.** The governance relies on the protocol helpers core installs on the account. A middleware registered before `attach` that returns a new object wrapping the account, without `_buildProtocol`, makes `getX402Protocol` run on the raw account, and the payment is signed with no evaluation at all. Register such a middleware after `attach`, or have it modify the account in place instead of replacing it.
+- **It needs a Core that has `getX402Protocol`.** With a Core release that does not, `getX402Protocol` still exists on the governed account but throws a `TypeError` when called, because the protocol cannot be built.
 
 ### Method coverage
 

@@ -2681,8 +2681,10 @@ wdk.registerPolicy({
       test('the x402 protocol is built on the governed account, not the raw one', async () => {
         const { account, raw } = await setup(path, [allowAuthorize, allowSign])
 
-        // Awaited so that, if the getter is ungoverned-by-category, the test fails instead of crashing on an unhandled rejection.
+        // Awaited so that a getter denied as a governed method (a rejected Promise) fails this test instead of crashing the run on an unhandled rejection.
         const protocol = await account.getX402Protocol('pay')
+
+        expect(protocol._account).toBeUndefined()
 
         await protocol.authorizePayment(buildRequest())
 
@@ -2816,6 +2818,12 @@ wdk.registerPolicy({
         expect(denied.decision).toBe('DENY')
         expect(authorizeSpy).not.toHaveBeenCalled()
         expect(signTypedDataMock).not.toHaveBeenCalled()
+
+        // The signature is simulated on its own: here there is no signTypedData rule.
+        const simulatedSign = await account.simulate.signTypedData(buildRequest().typedData)
+
+        expect(simulatedSign.decision).toBe('DENY')
+        expect(simulatedSign.code).toBe('NO_APPLICABLE_RULE')
 
         // The real call is still denied at the signature: simulate does not see the nested signTypedData.
         const protocol = await account.getX402Protocol('pay')
