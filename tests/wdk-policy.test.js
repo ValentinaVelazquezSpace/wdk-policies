@@ -2690,6 +2690,140 @@ wdk.registerPolicy({
         expect(authorizeSpy.mock.calls[0][1]).not.toBe(raw)
         expect(signTypedDataMock).toHaveBeenCalledTimes(1)
       })
+
+      test('an origin rule allows its origin and denies another', async () => {
+        const originRule = { name: 'allow-origin', operation: 'authorizePayment', action: 'ALLOW', conditions: [({ args }) => args[0].intent.origin === ORIGIN] }
+        const { account } = await setup(path, [originRule, allowSign])
+        const protocol = await account.getX402Protocol('pay')
+
+        const allowed = await protocol.authorizePayment(buildRequest())
+
+        expect(allowed.status).toBe('signed')
+        expect(authorizeSpy).toHaveBeenCalledTimes(1)
+
+        authorizeSpy.mockClear()
+        signTypedDataMock.mockClear()
+
+        const err = await catchAsync(() => protocol.authorizePayment(buildRequest({ origin: 'https://evil.example' })))
+
+        expect(err.name).toBe('PolicyViolationError')
+        expect(err.operation).toBe('authorizePayment')
+        expect(err.code).toBe('GOVERNED_BUT_UNMATCHED')
+        expect(authorizeSpy).not.toHaveBeenCalled()
+        expect(signTypedDataMock).not.toHaveBeenCalled()
+      })
+
+      test('the condition receives the amount as a bigint', async () => {
+        let seen
+        const amountRule = {
+          name: 'cap-amount',
+          operation: 'authorizePayment',
+          action: 'ALLOW',
+          conditions: [({ args }) => { seen = typeof args[0].intent.amount; return args[0].intent.amount <= 20000n }]
+        }
+        const { account } = await setup(path, [amountRule, allowSign])
+        const protocol = await account.getX402Protocol('pay')
+
+        const allowed = await protocol.authorizePayment(buildRequest({ amount: 20000n }))
+
+        expect(seen).toBe('bigint')
+        expect(allowed.status).toBe('signed')
+
+        const err = await catchAsync(() => protocol.authorizePayment(buildRequest({ amount: 20001n })))
+
+        expect(err.name).toBe('PolicyViolationError')
+        expect(signTypedDataMock).toHaveBeenCalledTimes(1)
+      })
+
+      test('a policy with no authorizePayment rule denies by default', async () => {
+        const { account } = await setup(path, [allowSign])
+        const protocol = await account.getX402Protocol('pay')
+
+        const err = await catchAsync(() => protocol.authorizePayment(buildRequest()))
+
+        expect(err.name).toBe('PolicyViolationError')
+        expect(err.code).toBe('NO_APPLICABLE_RULE')
+        expect(authorizeSpy).not.toHaveBeenCalled()
+      })
+
+      test('a signTypedData DENY fails from inside authorizePayment with its cause intact', async () => {
+        const denySign = { name: 'deny-sign', operation: 'signTypedData', action: 'DENY', conditions: [] }
+        const { account } = await setup(path, [allowAuthorize, denySign])
+        const protocol = await account.getX402Protocol('pay')
+
+        const err = await catchAsync(() => protocol.authorizePayment(buildRequest()))
+
+        expect(err.name).toBe('PolicyViolationError')
+        expect(err.operation).toBe('signTypedData')
+        expect(err.policyId).toBe('p-x402')
+        expect(err.ruleName).toBe('deny-sign')
+        expect(err.code).toBe('RULE_DENIED')
+        expect(authorizeSpy).toHaveBeenCalledTimes(1)
+        expect(signTypedDataMock).not.toHaveBeenCalled()
+      })
+
+      test('an extra public method on the protocol is governed', async () => {
+        const extraMock = jest.fn().mockResolvedValue('ran')
+
+        class ExtraX402 extends TestX402 {
+          async extra () { return extraMock() }
+        }
+
+        const { account } = await setup(path, [allowAuthorize, allowSign])
+
+        if (path === 'wdk') wdk.registerProtocol('ethereum', 'extra', ExtraX402, {})
+        else account.registerProtocol('extra', ExtraX402, {})
+
+        const protocol = await account.getX402Protocol('extra')
+
+        const err = await catchAsync(() => protocol.extra())
+
+        expect(err.name).toBe('PolicyViolationError')
+        expect(err.code).toBe('NO_APPLICABLE_RULE')
+        expect(extraMock).not.toHaveBeenCalled()
+      })
+
+      test('a request carrying a function fails closed', async () => {
+        const { account } = await setup(path, [allowAuthorize, allowSign])
+        const protocol = await account.getX402Protocol('pay')
+
+        const err = await catchAsync(() => protocol.authorizePayment(buildRequest({ onDone: () => {} })))
+
+        expect(err.name).toBe('PolicyConfigurationError')
+        expect(authorizeSpy).not.toHaveBeenCalled()
+      })
+
+      test('without policies the protocol is returned unwrapped and runs', async () => {
+        const { account, raw } = await setup(path)
+        const protocol = await account.getX402Protocol('pay')
+
+        const result = await protocol.authorizePayment(buildRequest())
+
+        expect(protocol).toBeInstanceOf(TestX402)
+        expect(protocol._account).toBe(raw)
+        expect(result.status).toBe('signed')
+      })
+
+      test('simulate evaluates authorizePayment without running it or signTypedData', async () => {
+        const originRule = { name: 'allow-origin', operation: 'authorizePayment', action: 'ALLOW', conditions: [({ args }) => args[0].intent.origin === ORIGIN] }
+        const { account } = await setup(path, [originRule])
+        const simulated = account.simulate.getX402Protocol('pay')
+
+        const allowed = await simulated.authorizePayment(buildRequest())
+        const denied = await simulated.authorizePayment(buildRequest({ origin: 'https://evil.example' }))
+
+        expect(allowed.decision).toBe('ALLOW')
+        expect(denied.decision).toBe('DENY')
+        expect(authorizeSpy).not.toHaveBeenCalled()
+        expect(signTypedDataMock).not.toHaveBeenCalled()
+
+        // The real call is still denied at the signature: simulate does not see the nested signTypedData.
+        const protocol = await account.getX402Protocol('pay')
+        const err = await catchAsync(() => protocol.authorizePayment(buildRequest()))
+
+        expect(err.operation).toBe('signTypedData')
+        expect(err.code).toBe('NO_APPLICABLE_RULE')
+      })
     })
 
     test('getX402Protocol is excluded: a rule naming it is rejected at registration', async () => {
