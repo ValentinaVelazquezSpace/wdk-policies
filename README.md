@@ -53,9 +53,9 @@ const result = await account.simulate.sendTransaction({ to: '0x…', value: 1n }
 // → { decision: 'ALLOW' | 'DENY', policy_id, matched_rule, reason, trace }
 ```
 
-`account.simulate` evaluates only the operation you call. It does not execute it, so it can't see the calls that operation would make internally — simulating `getSwapProtocol(label).swap(...)` checks the `swap` operation, not the `sendTransaction` the swap would issue at run time. A real `swap()` evaluates both only for protocols registered via `account.registerProtocol`; a `wdk.registerProtocol` protocol runs on the raw account, so its internal calls are not evaluated.
+`account.simulate` evaluates only the operation you call. It does not execute it, so it can't see the calls that operation would make internally — simulating `getSwapProtocol(label).swap(...)` checks the `swap` operation, not the `sendTransaction` the swap would issue at run time. A real `swap()` evaluates both only for protocols registered via `account.registerProtocol`; a `wdk.registerProtocol` protocol runs on the raw account, so its internal calls are not evaluated. An x402 protocol is the exception: see [x402 payments](#x402-payments).
 
-> **Breaking change:** on an account that is (or may become) policy-governed, protocols read through `getXProtocol` are built against the enforced proxy, which hides `_`-prefixed members. Protocols whose constructors read such members — including the published `@tetherto/wdk-protocol-*` packages (Velora, Aave, USDT0), which read `account._config` — must be registered with `wdk.registerProtocol` rather than `account.registerProtocol`, or `getXProtocol`/`simulate.getXProtocol` will throw. Protocols registered via `wdk.registerProtocol` are built against the raw account, so their internal account calls are **not** policy-evaluated.
+> **Breaking change:** on an account that is (or may become) policy-governed, protocols read through `getXProtocol` are built against the enforced proxy, which hides `_`-prefixed members. Protocols whose constructors read such members — including the published `@tetherto/wdk-protocol-*` packages (Velora, Aave, USDT0), which read `account._config` — must be registered with `wdk.registerProtocol` rather than `account.registerProtocol`, or `getXProtocol`/`simulate.getXProtocol` will throw. Protocols registered via `wdk.registerProtocol` are built against the raw account, so their internal account calls are **not** policy-evaluated. x402 protocols are not covered by this: they are always built against the enforced proxy, so they cannot read such members however they are registered (see [x402 payments](#x402-payments)).
 
 `attach(wdk, ...blockchains)` installs a middleware on each wallet through `wdk.registerMiddleware`, which returns a governed proxy for every account retrieved from it. Attach after any middleware whose effects should be governed too. A middleware registered after `attach` receives the governed account, which refuses new functions and accessors. A policy can only bind to a wallet that has been attached.
 
@@ -143,6 +143,56 @@ Index positionally against the operation's real signature, and remember that tra
 > // After
 > conditions: [({ args }) => args[0].to === '0x…']
 > ```
+
+### x402 payments
+
+An x402 payment goes through the engine twice, on the account `getAccount` returned:
+
+1. **`authorizePayment`**, called on the protocol you get from `account.getX402Protocol(label)`. The condition reads the payment request from `args[0]`: `args[0].intent` carries `origin`, `path`, `network`, `asset`, `payTo` and `amount`, and `args[0].typedData` the EIP-712 message about to be signed. A denial throws before the protocol runs, so nothing is reserved and nothing is signed.
+2. **`signTypedData`**, which the protocol calls with that EIP-712 message right before it signs. A denial throws from inside `authorizePayment`, after the protocol has started: whatever it did before signing, such as reserving a budget, has already happened, and releasing it is up to the protocol.
+
+Both are governed like any other operation. With any policy registered on the account, each one needs an `ALLOW` rule: without one the call fails with `NO_APPLICABLE_RULE`, and with a rule whose conditions do not hold it fails with `GOVERNED_BUT_UNMATCHED`.
+
+```javascript
+// USDC has 6 decimals, so 50_000n is 0.05 USDC.
+policies.register({
+  id: 'x402-guard',
+  name: 'x402 guard',
+  scope: 'project',
+  rules: [
+    {
+      name: 'allow-seller-up-to-0.05',
+      operation: 'authorizePayment',
+      action: 'ALLOW',
+      conditions: [({ args }) =>
+        args[0].intent.origin === 'https://seller.example' &&
+        args[0].intent.amount <= 50_000n]
+    },
+    {
+      name: 'allow-usdc-authorization-to-seller',
+      operation: 'signTypedData',
+      action: 'ALLOW',
+      conditions: [async ({ args, account }) =>
+        args[0].primaryType === 'TransferWithAuthorization' &&
+        args[0].domain.verifyingContract === USDC_ADDRESS &&
+        args[0].message.to === SELLER_ADDRESS &&
+        args[0].message.value <= 50_000n &&
+        args[0].message.from === await account.getAddress()]
+    }
+  ]
+})
+```
+
+Things to know:
+
+- **Amounts are `bigint`.** `args[0].intent.amount` and `args[0].message.value` arrive as `bigint`, so compare them with `bigint` values.
+- **Keep the `signTypedData` rule narrow.** The engine cannot tell whether a `signTypedData` call comes from the x402 protocol or from your own code. A rule that allows every `signTypedData`, or a `'*'` baseline, lets code sign a `TransferWithAuthorization` without going through `authorizePayment` and the limits behind it. Check `primaryType`, the token (`domain.verifyingContract`), the recipient and the value, as above.
+- **Rules do not know which protocol or label they apply to.** An `authorizePayment` rule applies to every x402 protocol on the account; read `args[0].intent.network` to tell them apart.
+- **The protocol is always built on the governed account**, however you registered it. Unlike the other protocol types, registering it with `wdk.registerProtocol` does not give it the raw account, so it cannot read `_`-prefixed members such as `account._config`. Its `authorizePayment` should also be its only public method: any other public method is governed and denied by default.
+- **`simulate` only sees `authorizePayment`.** `account.simulate.getX402Protocol(label).authorizePayment(request)` evaluates the first operation and builds the protocol without running it, so an `ALLOW` there does not promise the signature will pass. To check the signature, call `account.simulate.signTypedData(typedData)`.
+- **The request must be structured-cloneable**, as for any governed argument: plain data and `bigint`. A function inside it throws `PolicyConfigurationError`, and the protocol does not run.
+- **Keep conditions fast.** The `signTypedData` condition runs while the payment is already reserved and its authorization has a short validity window.
+- **It needs a Core that has `getX402Protocol`.** With a Core release that does not, the protocol cannot be built.
 
 ### Method coverage
 
@@ -237,7 +287,7 @@ Both default-deny codes produce an error message that names the cause, explains 
 
 The engine wraps accounts through an ES `Proxy` so internal SDK code that uses `this.method()` naturally bypasses enforcement — nested-call escape (e.g. `bridge` internally calling `sendTransaction`) works without any async-context tracking. The same code path runs on every JavaScript runtime that supports `Proxy`, including Bare.
 
-Policy enforcement applies to the **surface of the proxy** returned by `getAccount` / `getAccountByPath`. Reaching for underscore-prefixed fields (e.g. `protocol._account`) bypasses enforcement by design — treat them as private. The same applies to account-level operations invoked from inside a protocol's own methods (e.g. `bridge.bridge(...)` internally calling `this._account.sendTransaction(...)`), which is the documented nested-call escape; it lets protocols use the account they were constructed with without re-entering the engine on every internal step.
+Policy enforcement applies to the **surface of the proxy** returned by `getAccount` / `getAccountByPath`. Reaching for underscore-prefixed fields (e.g. `protocol._account`) bypasses enforcement by design — treat them as private. The same applies to account-level operations invoked from inside a protocol's own methods (e.g. `bridge.bridge(...)` internally calling `this._account.sendTransaction(...)`), which is the documented nested-call escape; it lets protocols use the account they were constructed with without re-entering the engine on every internal step. An x402 protocol is the exception: core builds it on the account that asked for it, so its internal calls, `signTypedData` included, are evaluated (see [x402 payments](#x402-payments)).
 
 
 ## Compatibility
